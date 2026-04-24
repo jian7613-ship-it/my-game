@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>소나기 — 기억의 방 탈출</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Nanum+Myeongjo:wght@400;700;800&family=Gaegu:wght@300;700&display=swap');
+
+:root {
+  --ink:#0a100a; --fog:#c8d8e4; --rain:#7ba7c7;
+  --pink:#d4849a; --violet:#6b4e7a; --gold:#b8872a;
+  --grass:#5a7a3a; --earth:#8b6030; --paper:#f2e8d5;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+html,body { width:100%; height:100%; background:var(--ink); display:flex; align-items:center; justify-content:center; font-family:'Nanum Myeongjo',serif; color:var(--paper); user-select:none; overflow:hidden; }
+
+/* 빗방울 */
+.rain-bg { position:fixed; inset:0; pointer-events:none; z-index:0; overflow:hidden; background:linear-gradient(180deg,#0d1820 0%,#1a2a1a 100%); }
+.rdrop { position:absolute; width:1px; background:linear-gradient(to bottom,transparent,rgba(123,167,199,.4)); animation:rfall linear infinite; opacity:0; }
+@keyframes rfall { 0%{opacity:0;transform:translateY(-20px)} 10%{opacity:1} 90%{opacity:.5} 100%{opacity:0;transform:translateY(105vh)} }
+
+/* 메인 컨테이너 */
+#game { position:relative; z-index:10; width:800px; max-width:99vw; }
+.scene { display:none; }
+.scene.active { display:block; }
+
+/* ── 인트로 ── */
+#intro { text-align:center; padding:2.5rem 2rem; background:rgba(10,16,10,.92); border:1px solid rgba(123,167,199,.18); }
+.intro-title { font-size:clamp(3.5rem,10vw,6.5rem); font-weight:800; color:var(--fog); text-shadow:0 0 60px rgba(123,167,199,.4); line-height:1; }
+.intro-sub { font-family:'Gaegu',cursive; font-size:1.05rem; color:var(--rain); letter-spacing:.4em; margin:.7rem 0 1.2rem; }
+.intro-story { font-size:.93rem; line-height:2.1; color:rgba(242,232,213,.7); max-width:500px; margin:0 auto 1.8rem; border-left:2px solid rgba(123,167,199,.3); padding-left:1.2rem; text-align:left; }
+.intro-story em { color:var(--pink); font-style:normal; }
+.intro-rooms { display:grid; grid-template-columns:repeat(4,1fr); gap:.5rem; max-width:500px; margin:0 auto 1.5rem; }
+.intro-room-tag { font-family:'Gaegu',cursive; font-size:.78rem; padding:.4rem .6rem; border:1px solid rgba(123,167,199,.2); color:rgba(123,167,199,.7); text-align:center; }
+
+/* ── 방 ── */
+#room-screen { background:rgba(8,12,8,.94); border:1px solid rgba(123,167,199,.13); }
+.status-bar { display:flex; justify-content:space-between; align-items:center; padding:9px 18px; border-bottom:1px solid rgba(123,167,199,.1); font-family:'Gaegu',cursive; font-size:.88rem; color:var(--rain); }
+.room-name-disp { color:var(--fog); font-size:.95rem; }
+
+.room-visual { position:relative; width:100%; height:260px; overflow:hidden; }
+.room-bg { position:absolute; inset:0; transition:background .8s; }
+
+/* 오브젝트 */
+.obj { position:absolute; cursor:pointer; transition:all .25s; display:flex; align-items:center; justify-content:center; font-size:2.3rem; filter:drop-shadow(0 0 8px rgba(123,167,199,.25)); }
+.obj:hover { filter:drop-shadow(0 0 22px rgba(123,167,199,.9)); transform:scale(1.18); }
+.obj.collected { opacity:.18; pointer-events:none; }
+.obj.found { animation:gpulse 1.5s ease-in-out infinite; }
+@keyframes gpulse { 0%,100%{filter:drop-shadow(0 0 10px rgba(184,135,42,.5))} 50%{filter:drop-shadow(0 0 28px rgba(184,135,42,1))} }
+.obj-label { position:absolute; bottom:-22px; left:50%; transform:translateX(-50%); font-family:'Gaegu',cursive; font-size:.62rem; color:rgba(123,167,199,.8); white-space:nowrap; pointer-events:none; opacity:0; transition:opacity .2s; }
+.obj:hover .obj-label { opacity:1; }
+
+/* 내러티브 */
+.narrative { padding:13px 20px; min-height:82px; border-top:1px solid rgba(123,167,199,.09); border-bottom:1px solid rgba(123,167,199,.09); font-size:.91rem; line-height:1.9; color:rgba(242,232,213,.85); }
+.narrative .spk { font-family:'Gaegu',cursive; color:var(--rain); font-size:.78rem; letter-spacing:.15em; display:block; margin-bottom:.25rem; }
+
+/* 퀴즈 */
+.quiz-panel { padding:13px 20px; border-top:1px solid rgba(123,167,199,.09); display:none; }
+.quiz-panel.show { display:block; }
+.quiz-q { font-size:.96rem; line-height:1.8; color:var(--fog); margin-bottom:.7rem; background:rgba(26,42,58,.35); padding:.65rem 1rem; border-left:2px solid rgba(123,167,199,.3); }
+.quiz-choices { display:grid; grid-template-columns:1fr 1fr; gap:.45rem; }
+.qbtn { padding:.6rem .85rem; background:rgba(18,32,18,.85); border:1px solid rgba(123,167,199,.18); color:rgba(242,232,213,.78); font-family:'Nanum Myeongjo',serif; font-size:.83rem; line-height:1.5; text-align:left; cursor:pointer; transition:all .2s; }
+.qbtn:hover:not(:disabled) { border-color:var(--rain); background:rgba(123,167,199,.1); color:var(--fog); }
+.qbtn.ok   { border-color:var(--grass); background:rgba(90,122,58,.25); color:#a8d080; }
+.qbtn.fail { border-color:#c06060; background:rgba(192,96,96,.18); color:#e08080; }
+.qbtn:disabled { cursor:default; }
+
+/* 인벤토리 */
+.inventory { display:flex; align-items:center; gap:.45rem; padding:8px 18px; border-top:1px solid rgba(123,167,199,.09); min-height:52px; }
+.inv-label { font-family:'Gaegu',cursive; font-size:.78rem; color:rgba(123,167,199,.55); margin-right:.3rem; }
+.inv-item { width:36px; height:36px; border:1px solid rgba(123,167,199,.2); display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:1.3rem; background:rgba(18,30,18,.5); transition:all .3s; position:relative; }
+.inv-item.lit { border-color:var(--gold); box-shadow:0 0 12px rgba(184,135,42,.5); }
+.inv-code { position:absolute; bottom:-13px; font-family:'Gaegu',cursive; font-size:.62rem; color:var(--gold); }
+
+/* 네비 */
+.nav-btns { display:flex; justify-content:center; gap:.7rem; padding:9px 18px; border-top:1px solid rgba(123,167,199,.09); }
+.nav-btn { padding:.5rem 1.8rem; border:1px solid rgba(123,167,199,.28); color:var(--rain); background:transparent; font-family:'Gaegu',cursive; font-size:.88rem; cursor:pointer; transition:all .2s; letter-spacing:.1em; }
+.nav-btn:hover { background:rgba(123,167,199,.12); border-color:var(--rain); }
+
+/* ── 퍼즐 오버레이 ── */
+#puzzle-screen { display:none; position:absolute; inset:0; background:rgba(5,9,5,.97); z-index:50; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:2rem; gap:.75rem; }
+#puzzle-screen.open { display:flex; }
+.puz-title { font-family:'Gaegu',cursive; color:var(--rain); font-size:.88rem; letter-spacing:.25em; }
+.puz-emoji { font-size:2.8rem; margin:.2rem 0; }
+.puz-desc { font-size:.86rem; color:rgba(242,232,213,.68); line-height:1.8; max-width:420px; }
+.clue-board { background:rgba(18,32,18,.65); border:1px solid rgba(184,135,42,.22); padding:.65rem 1.1rem; max-width:420px; text-align:left; width:100%; }
+.clue-row { font-family:'Gaegu',cursive; font-size:.8rem; color:rgba(242,232,213,.73); line-height:1.85; }
+.clue-row span { color:var(--gold); font-size:.92rem; }
+.code-input { display:flex; justify-content:center; gap:.45rem; margin:.3rem 0; }
+.code-digit { width:52px; height:62px; border:1.5px solid rgba(123,167,199,.3); background:rgba(8,16,8,.9); color:var(--fog); font-size:1.9rem; font-family:'Gaegu',cursive; text-align:center; outline:none; transition:border-color .2s; }
+.code-digit:focus { border-color:var(--rain); }
+.puz-hint { font-size:.76rem; color:rgba(123,167,199,.48); font-family:'Gaegu',cursive; }
+
+/* ── 공통 버튼 ── */
+.big-btn { display:inline-block; padding:.72rem 2.6rem; border:1.5px solid var(--rain); color:var(--rain); background:transparent; font-family:'Nanum Myeongjo',serif; font-size:.98rem; letter-spacing:.15em; cursor:pointer; transition:all .22s; margin:.22rem; }
+.big-btn:hover { background:var(--rain); color:var(--ink); }
+.big-btn.gold { border-color:var(--gold); color:var(--gold); }
+.big-btn.gold:hover { background:var(--gold); color:var(--ink); }
+
+/* ── 엔딩 ── */
+#ending { text-align:center; padding:2.5rem 2rem; background:rgba(8,12,8,.95); border:1px solid rgba(212,132,154,.22); }
+.end-title { font-size:2.6rem; font-weight:800; color:var(--fog); line-height:1.1; margin-bottom:.4rem; }
+.end-poem { font-size:.97rem; line-height:2.4; color:rgba(242,232,213,.73); max-width:370px; margin:1.3rem auto; border-top:1px solid rgba(212,132,154,.18); border-bottom:1px solid rgba(212,132,154,.18); padding:1.1rem 0; }
+.end-summary { font-size:.82rem; font-family:'Gaegu',cursive; color:rgba(123,167,199,.7); max-width:420px; margin:0 auto .8rem; line-height:1.9; }
+.end-score { font-family:'Gaegu',cursive; color:var(--gold); font-size:1.15rem; margin:.6rem 0; }
+
+/* 피드백 */
+.fb { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); background:rgba(6,12,6,.97); border:1px solid rgba(123,167,199,.38); padding:.75rem 1.8rem; font-family:'Gaegu',cursive; font-size:.97rem; color:var(--fog); pointer-events:none; z-index:999; opacity:0; transition:opacity .3s; white-space:nowrap; }
+.fb.show { opacity:1; }
+</style>
+</head>
+<body>
+
+<div class="rain-bg" id="rainBg"></div>
+
+<div id="game">
+
+  <!-- 인트로 -->
+  <div class="scene active" id="intro">
+    <div class="intro-title">소나기</div>
+    <div class="intro-sub">☁ 기억의 방 탈출 ☁</div>
+    <div class="intro-story">
+      소녀가 남긴 <em>상징</em>들이 네 개의 방에 잠겨 있습니다.<br><br>
+      각 방의 소재를 클릭하고 <em>퀴즈를 맞혀</em> 단서 번호를 모으세요.<br>
+      단서 번호로 비밀번호를 완성하면 다음 방으로 탈출할 수 있습니다.<br><br>
+      상징의 의미를 정확히 알아야만 문이 열립니다.
+    </div>
+    <div class="intro-rooms">
+      <div class="intro-room-tag">🪨 소재의 방</div>
+      <div class="intro-room-tag">🌧 소나기의 방</div>
+      <div class="intro-room-tag">🌸 꽃과 소녀의 방</div>
+      <div class="intro-room-tag">📖 상징 개념의 방</div>
+    </div>
+    <button class="big-btn gold" id="start-btn">방으로 들어가기</button>
+  </div>
+
+  <!-- 방 화면 -->
+  <div class="scene" id="room-screen">
+    <div class="status-bar">
+      <span class="room-name-disp" id="room-name"></span>
+      <span style="color:rgba(123,167,199,.55);font-family:'Gaegu',cursive;font-size:.78rem">단서 <span id="hc">0</span>/<span id="ht">3</span></span>
+      <span style="font-family:'Gaegu',cursive;font-size:.83rem;color:var(--gold)">⭐ <span id="sd">0</span></span>
+    </div>
+    <div class="room-visual" id="room-visual">
+      <div class="room-bg" id="room-bg"></div>
+    </div>
+    <div class="narrative" id="narrative">
+      <span class="spk" id="nspk">◆ 이야기</span>
+      <span id="ntxt"></span>
+    </div>
+    <div class="quiz-panel" id="quiz-panel">
+      <div class="quiz-q" id="quiz-q"></div>
+      <div class="quiz-choices" id="quiz-choices"></div>
+    </div>
+    <div class="inventory">
+      <span class="inv-label">🗝 단서</span>
+      <div id="inv-slots"></div>
+    </div>
+    <div class="nav-btns">
+      <button class="nav-btn" id="exit-btn">🔒 비밀번호 입력</button>
+    </div>
+
+    <!-- 퍼즐 오버레이 -->
+    <div id="puzzle-screen">
+      <div class="puz-title">◆ 탈출 비밀번호 ◆</div>
+      <div class="puz-emoji" id="puz-emoji"></div>
+      <div class="puz-desc" id="puz-desc"></div>
+      <div class="clue-board" id="clue-board"></div>
+      <div class="code-input" id="code-input"></div>
+      <div class="puz-hint" id="puz-hint"></div>
+      <div>
+        <button class="big-btn gold" id="check-btn">확인</button>
+        <button class="big-btn" id="close-puz-btn" style="border-color:rgba(123,167,199,.25);color:rgba(123,167,199,.45)">돌아가기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 엔딩 -->
+  <div class="scene" id="ending">
+    <div class="end-title">소나기가<br>그쳤습니다</div>
+    <div class="end-poem" id="end-poem"></div>
+    <div class="end-summary" id="end-summary"></div>
+    <div class="end-score" id="end-score"></div>
+    <button class="big-btn gold" id="restart-btn">처음으로</button>
+  </div>
+
+</div>
+<div class="fb" id="fb"></div>
+
+<script>
+// ════════════════════════════════════════
+//  방 데이터 (학습지 기반)
+// ════════════════════════════════════════
+const ROOMS = [
+  // ── 방 1: 소재의 방 ──
+  {
+    id:'r1', name:'🪨 소재의 방',
+    bg:'linear-gradient(180deg,#0d1f0d 0%,#1a3a1a 55%,#2d4820 100%)',
+    intro:'개울가의 방입니다. 소년과 소녀가 주고받은 소재들이 놓여 있습니다. 하나씩 클릭해 그 의미를 찾아보세요.',
+    objects:[
+      { id:'o_stone', emoji:'🪨', label:'조약돌', x:'14%', y:'52%',
+        narr:'소녀가 소년에게 던진 조약돌. 아무 말 없이도 마음을 전할 수 있었습니다.',
+        quiz:{ q:'"조약돌"이 상징하는 것은?', choices:['소년의 순수한 사랑','소년을 향한 소녀의 관심','소녀의 도시적 세련됨','소년과의 이별을 아쉬워하는 마음'], a:1, code:'3' }
+      },
+      { id:'o_jujube', emoji:'🌰', label:'대추', x:'47%', y:'55%',
+        narr:'소녀가 소년에게 건넨 대추. 말로 하지 못한 감정이 담겨 있습니다.',
+        quiz:{ q:'"대추"가 상징하는 것은?', choices:['소년을 향한 소녀의 호감과 이별을 아쉬워하는 마음','소녀의 건강이 나빠짐을 암시','가을 농촌의 풍요로운 모습','소년이 부자가 되기를 바라는 마음'], a:0, code:'5' }
+      },
+      { id:'o_walnut', emoji:'🥜', label:'호두', x:'76%', y:'48%',
+        narr:'소년이 소녀에게 준 호두. 소녀를 향한 소년의 마음이 담겨 있습니다.',
+        quiz:{ q:'"호두"가 상징하는 것은?', choices:['소녀를 향한 소년의 호감과 이별을 아쉬워하는 마음','소년의 가난을 보여주는 소재','소년이 농촌에 살고 있음을 나타냄','소녀가 곧 떠날 것이라는 복선'], a:0, code:'7' }
+      },
+    ],
+    lock:{ answer:'357', digits:3, emoji:'🪨', desc:'세 소재의 단서 번호를 순서대로 입력하세요.', hint:'🪨조약돌 → 🌰대추 → 🥜호두 순서' }
+  },
+
+  // ── 방 2: 소나기의 방 ──
+  {
+    id:'r2', name:'🌧 소나기의 방',
+    bg:'linear-gradient(180deg,#091520 0%,#0d2035 55%,#152510 100%)',
+    intro:'빗소리가 들립니다. 제목 "소나기"에는 네 가지 역할이 있습니다. 각 소재를 클릭해 의미와 역할을 확인하세요.',
+    objects:[
+      { id:'o_rain_sym', emoji:'🌧', label:'소나기의 상징', x:'18%', y:'30%',
+        narr:'소나기는 단순한 날씨가 아닙니다. 예고 없이 쏟아지다 금세 그쳐버리는 소나기 — 두 사람의 짧은 사랑과 닮았습니다.',
+        quiz:{ q:'제목 "소나기"가 상징하는 것은?', choices:['소년과 소녀의 짧고 순수한 사랑','농촌의 가난과 고통','소녀의 병이 심해지는 경고','소년의 두려움과 불안'], a:0, code:'2' }
+      },
+      { id:'o_rain_role', emoji:'⚡', label:'소나기의 역할', x:'52%', y:'25%',
+        narr:'소나기는 위기를 만들고, 두 사람을 밀착시키고, 비극의 씨앗이 됩니다. 역할이 아닌 것을 골라보세요.',
+        quiz:{ q:'소나기의 역할로 옳지 않은 것은?', choices:['위기감을 조성한다','소년과 소녀가 밀착되는 계기가 된다','소년이 마을을 떠나는 직접 원인이 된다','소녀의 죽음(비극적 결말)의 원인이 된다'], a:2, code:'5' }
+      },
+      { id:'o_rain_end', emoji:'🌑', label:'비극적 결말', x:'78%', y:'52%',
+        narr:'소나기를 맞은 소녀는 결국 병을 얻어 세상을 떠납니다. 아름다운 만남이 비극적 결말로 이어집니다.',
+        quiz:{ q:'소나기가 비극적 결말의 원인이 되는 이유는?', choices:['소년이 소녀를 싫어하게 되어서','소나기를 맞은 소녀가 병을 얻어 죽게 되어서','소나기로 마을에 홍수가 나서','소년의 부모님이 이사를 결정해서'], a:1, code:'7' }
+      },
+    ],
+    lock:{ answer:'257', digits:3, emoji:'🌧', desc:'세 개의 단서 번호를 순서대로 입력하세요.', hint:'🌧상징 → ⚡역할 → 🌑비극적 결말 순서' }
+  },
+
+  // ── 방 3: 꽃과 소녀의 방 ──
+  {
+    id:'r3', name:'🌸 꽃과 소녀의 방',
+    bg:'linear-gradient(180deg,#1a0d20 0%,#2a1535 50%,#1a0d0a 100%)',
+    intro:'꽃향기가 납니다. 이 방에는 소녀와 관련된 상징들이 있습니다. 꽃과 소녀의 관계를 생각하며 탐색하세요.',
+    objects:[
+      { id:'o_sweater', emoji:'🧶', label:'분홍 스웨터', x:'16%', y:'50%',
+        narr:'소녀가 즐겨 입던 분홍 스웨터. 소나기에 젖어 소년의 옷에 보랏빛을 남겼습니다.',
+        quiz:{ q:'"분홍 스웨터"가 상징하는 것은?', choices:['소녀의 도시적 세련됨','소년을 기억하고 싶은 소녀의 마음, 소년과 소녀의 추억','소녀가 부유한 집안 출신임을 나타냄','소녀가 곧 떠날 것이라는 복선'], a:1, code:'1' }
+      },
+      { id:'o_flower', emoji:'🌸', label:'꽃묶음', x:'50%', y:'44%',
+        narr:'"소녀 아닌 갈꽃이 들길을 걸어가는 것만 같았다." 꽃은 소녀와 동일시됩니다.',
+        quiz:{ q:'소설 속 "꽃(꽃묶음)"이 상징하는 것은?', choices:['봄이 왔음을 알리는 계절의 상징','소녀 자체를 빗대어 표현한 것, 소녀와 동일시됨','소년이 소녀를 좋아하지 않는다는 표시','농촌의 아름다운 자연을 표현'], a:1, code:'8' }
+      },
+      { id:'o_violet', emoji:'🟣', label:'보랏빛', x:'78%', y:'50%',
+        narr:'"꽃이 일그러진다", "꽃묶음이 우그러들었다"는 소녀의 불행을 암시합니다.',
+        quiz:{ q:'"꽃이 일그러지거나 꽃묶음이 우그러드는" 표현이 암시하는 것은?', choices:['두 사람의 사랑이 깊어짐을 표현','소나기가 강하게 쏟아진다는 묘사','소녀의 불행(죽음)을 암시함','소년이 소녀를 실수로 다치게 함'], a:2, code:'9' }
+      },
+    ],
+    lock:{ answer:'189', digits:3, emoji:'🌸', desc:'세 개의 단서 번호를 순서대로 입력하세요.', hint:'🧶분홍 스웨터 → 🌸꽃묶음 → 🟣보랏빛 순서' }
+  },
+
+  // ── 방 4: 상징 개념의 방 ──
+  {
+    id:'r4', name:'📖 상징 개념의 방',
+    bg:'linear-gradient(180deg,#1a1510 0%,#2a2015 50%,#0d0d08 100%)',
+    intro:'마지막 방입니다. 상징의 개념과 종류를 알아야 열립니다. 학습지의 내용을 떠올리며 탐색하세요.',
+    objects:[
+      { id:'o_sym1', emoji:'📜', label:'상징의 특징', x:'15%', y:'48%',
+        narr:'상징은 추상적인 개념을 구체적인 대상으로 표현하는 방법입니다. 비유와 어떻게 다를까요?',
+        quiz:{ q:'상징에 대한 설명으로 옳은 것은?', choices:['원관념과 보조 관념이 함께 나타난다','원관념은 제시되지 않고 보조 관념만 나타난다','원관념과 보조 관념 사이에 유사성이 있다','원관념과 보조 관념의 의미 관계가 1:1이다'], a:1, code:'4' }
+      },
+      { id:'o_sym2', emoji:'🕊', label:'관습적 상징', x:'50%', y:'42%',
+        narr:'비둘기는 평화를 상징합니다. 오랫동안 문화적 배경 속에서 굳어진 상징이지요.',
+        quiz:{ q:'"비둘기→평화"처럼 오랫동안 문화적 배경 아래 형성된 상징의 종류는?', choices:['개인적(문학적) 상징','원형적 상징','관습적 상징','창의적 상징'], a:2, code:'6' }
+      },
+      { id:'o_sym3', emoji:'💧', label:'원형적 상징', x:'78%', y:'50%',
+        narr:'"물은 정화와 재생, 생명력을 상징한다." 민족과 문화를 초월한 인류 공통의 상징입니다.',
+        quiz:{ q:'"물→생명력, 정화와 재생"처럼 민족·문화를 초월해 인류가 공유하는 상징은?', choices:['관습적 상징','개인적(문학적) 상징','원형적 상징','비유적 상징'], a:2, code:'8' }
+      },
+    ],
+    lock:{ answer:'468', digits:3, emoji:'📖', desc:'세 개의 단서 번호를 순서대로 입력하세요.', hint:'📜상징의 특징 → 🕊관습적 상징 → 💧원형적 상징 순서' }
+  }
+];
+
+// ════════════════════════════════════════
+//  상태
+// ════════════════════════════════════════
+let roomIdx=0, score=0;
+let solved=new Set(), roomInv=[];
+let qaActive=false, curObj=null;
+
+// 빗방울
+(()=>{
+  const bg=document.getElementById('rainBg');
+  for(let i=0;i<55;i++){
+    const d=document.createElement('div'); d.className='rdrop';
+    d.style.cssText=`left:${Math.random()*100}%;height:${30+Math.random()*70}px;animation-duration:${.7+Math.random()*1.3}s;animation-delay:${Math.random()*4}s;`;
+    bg.appendChild(d);
+  }
+})();
+
+// 버튼
+document.getElementById('start-btn').addEventListener('click',()=>{ startGame(); });
+document.getElementById('exit-btn').addEventListener('click',()=>{ openPuzzle(); });
+document.getElementById('check-btn').addEventListener('click',()=>{ checkCode(); });
+document.getElementById('close-puz-btn').addEventListener('click',()=>{ closePuzzle(); });
+document.getElementById('restart-btn').addEventListener('click',()=>{ location.reload(); });
+
+function startGame(){ showScene('room-screen'); loadRoom(0); }
+
+function showScene(id){
+  document.querySelectorAll('.scene').forEach(s=>s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+function loadRoom(idx){
+  roomIdx=idx;
+  const rm=ROOMS[idx];
+  qaActive=false; curObj=null; roomInv=[];
+
+  document.getElementById('room-name').textContent=rm.name;
+  document.getElementById('room-bg').style.background=rm.bg;
+  document.getElementById('sd').textContent=score;
+  updHC();
+
+  const vis=document.getElementById('room-visual');
+  [...vis.querySelectorAll('.obj')].forEach(o=>o.remove());
+  rm.objects.forEach(obj=>{
+    const el=document.createElement('div');
+    el.className='obj';
+    el.style.cssText=`left:${obj.x};top:${obj.y};`;
+    el.innerHTML=`${obj.emoji}<span class="obj-label">${obj.label}</span>`;
+    if(solved.has(obj.id)){ el.classList.add('collected'); roomInv.push(obj); }
+    el.addEventListener('click',()=>clickObj(obj,el));
+    vis.appendChild(el);
+  });
+
+  setNarr('◆ 이야기', rm.intro);
+  hideQuiz(); renderInv();
+}
+
+function updHC(){
+  const rm=ROOMS[roomIdx];
+  const n=rm.objects.filter(o=>solved.has(o.id)).length;
+  document.getElementById('hc').textContent=n;
+  document.getElementById('ht').textContent=rm.objects.length;
+}
+
+// ── 오브젝트 ──
+function clickObj(obj,el){
+  if(qaActive) return;
+  if(solved.has(obj.id)){ setNarr('◆ '+obj.label, obj.narr+'\n(이미 단서 ['+obj.quiz.code+']를 획득했습니다.)'); return; }
+  setNarr('◆ '+obj.label, obj.narr);
+  openQuiz(obj,el);
+}
+
+function openQuiz(obj,el){
+  qaActive=true; curObj={obj,el};
+  document.getElementById('quiz-q').textContent=obj.quiz.q;
+  const box=document.getElementById('quiz-choices');
+  box.innerHTML='';
+  ['① ','② ','③ ','④ '].forEach((n,i)=>{
+    const btn=document.createElement('button'); btn.className='qbtn';
+    btn.textContent=n+obj.quiz.choices[i];
+    btn.addEventListener('click',()=>answerQuiz(i,box,el));
+    box.appendChild(btn);
+  });
+  showQuiz();
+}
+
+function answerQuiz(idx,box,el){
+  const q=curObj.obj.quiz;
+  const btns=box.querySelectorAll('.qbtn');
+  btns.forEach(b=>b.disabled=true);
+  const ok=idx===q.a;
+  btns[idx].classList.add(ok?'ok':'fail');
+  if(!ok) btns[q.a].classList.add('ok');
+
+  if(ok){
+    score+=100;
+    solved.add(curObj.obj.id); roomInv.push(curObj.obj);
+    el.classList.add('found'); setTimeout(()=>el.classList.add('collected'),900);
+    renderInv(); updHC();
+    document.getElementById('sd').textContent=score;
+    setNarr('✅ 단서 획득!',`단서 번호 [${q.code}] 획득! +100점`);
+    showFB(`🗝 단서 [${q.code}] 획득! +100점`);
+    setTimeout(()=>{ qaActive=false; curObj=null; hideQuiz(); },1800);
+  } else {
+    setNarr('❌ 오답','틀렸습니다. 학습지 내용을 다시 생각하고 재도전하세요.');
+    showFB('오답입니다. 다시 도전하세요!');
+    setTimeout(()=>{ qaActive=false; curObj=null; hideQuiz(); },1600);
+  }
+}
+
+function setNarr(sp,tx){ document.getElementById('nspk').textContent=sp; document.getElementById('ntxt').textContent=tx; }
+function showQuiz(){ document.getElementById('quiz-panel').classList.add('show'); }
+function hideQuiz(){ document.getElementById('quiz-panel').classList.remove('show'); document.getElementById('quiz-choices').innerHTML=''; }
+
+// ── 인벤토리 ──
+function renderInv(){
+  const slot=document.getElementById('inv-slots');
+  slot.innerHTML='';
+  ROOMS[roomIdx].objects.forEach(obj=>{
+    const d=document.createElement('div'); d.className='inv-item';
+    if(solved.has(obj.id)){
+      d.textContent=obj.emoji; d.title=`${obj.label} — 번호: ${obj.quiz.code}`;
+      const c=document.createElement('div'); c.className='inv-code'; c.textContent=obj.quiz.code; d.appendChild(c);
+      if(roomInv[roomInv.length-1]===obj){ d.classList.add('lit'); setTimeout(()=>d.classList.remove('lit'),2000); }
+    } else { d.textContent='❓'; d.style.opacity='.28'; }
+    slot.appendChild(d);
+  });
+}
+
+// ── 퍼즐 ──
+function openPuzzle(){
+  const rm=ROOMS[roomIdx];
+  const n=rm.objects.filter(o=>solved.has(o.id)).length;
+  if(n<rm.objects.length){ showFB(`먼저 모든 단서를 찾으세요! (${n}/${rm.objects.length})`); return; }
+  const lk=rm.lock;
+  document.getElementById('puz-emoji').textContent=lk.emoji;
+  document.getElementById('puz-desc').textContent=lk.desc;
+  document.getElementById('puz-hint').textContent=`순서: ${lk.hint}`;
+
+  const board=document.getElementById('clue-board');
+  board.innerHTML='';
+  rm.objects.forEach(obj=>{
+    const row=document.createElement('div'); row.className='clue-row';
+    row.innerHTML=`${obj.emoji} ${obj.label} → 단서 번호: <span>[${obj.quiz.code}]</span>`;
+    board.appendChild(row);
+  });
+
+  const ci=document.getElementById('code-input'); ci.innerHTML='';
+  for(let i=0;i<lk.digits;i++){
+    const inp=document.createElement('input');
+    inp.type='text'; inp.maxLength=1; inp.className='code-digit'; inp.inputMode='numeric';
+    inp.addEventListener('input',e=>{ e.target.value=e.target.value.replace(/[^0-9]/g,''); if(e.target.value&&e.target.nextElementSibling) e.target.nextElementSibling.focus(); });
+    inp.addEventListener('keydown',e=>{ if(e.key==='Backspace'&&!e.target.value&&e.target.previousElementSibling) e.target.previousElementSibling.focus(); if(e.key==='Enter') checkCode(); });
+    ci.appendChild(inp);
+  }
+  ci.children[0].focus();
+  document.getElementById('puzzle-screen').classList.add('open');
+}
+
+function closePuzzle(){ document.getElementById('puzzle-screen').classList.remove('open'); }
+
+function checkCode(){
+  const rm=ROOMS[roomIdx];
+  const entered=[...document.querySelectorAll('.code-digit')].map(i=>i.value).join('');
+  if(entered===rm.lock.answer){
+    score+=300; document.getElementById('sd').textContent=score;
+    closePuzzle(); showFB('🔓 탈출 성공! +300점');
+    setTimeout(()=>{ roomIdx<ROOMS.length-1 ? loadRoom(roomIdx+1) : showEnding(); },1200);
+  } else {
+    [...document.querySelectorAll('.code-digit')].forEach(i=>{ i.style.borderColor='#c06060'; setTimeout(()=>i.style.borderColor='',900); });
+    showFB('❌ 비밀번호가 틀렸습니다. 단서를 다시 확인하세요!');
+  }
+}
+
+// ── 엔딩 ──
+function showEnding(){
+  showScene('ending');
+  const total=ROOMS.reduce((s,r)=>s+r.objects.length*100+300,0);
+  document.getElementById('end-score').textContent=`최종 점수: ${score} / ${total}점`;
+  document.getElementById('end-poem').innerHTML=
+    `소년은 아무것에도 언짢지 않았다.<br>
+    소녀가 남긴 조약돌, 분홍 스웨터,<br>
+    그리고 보랏빛 기억들…<br><br>
+    소나기처럼 짧았지만,<br>
+    <em style="color:var(--pink);font-style:normal">그 모든 상징들은<br>영원히 그의 가슴 속에 남았다.</em>`;
+  document.getElementById('end-summary').textContent=
+    '📌 핵심 정리\n'+
+    '🪨 조약돌: 소년을 향한 소녀의 관심\n'+
+    '🌰 대추: 소녀의 호감과 이별을 아쉬워하는 마음\n'+
+    '🥜 호두: 소년의 호감과 이별을 아쉬워하는 마음\n'+
+    '🧶 분홍 스웨터: 소년을 기억하고 싶은 소녀의 마음\n'+
+    '🌸 꽃묶음: 소녀 자체를 상징\n'+
+    '🌧 소나기: 짧고 순수한 사랑';
+}
+
+// ── 피드백 ──
+let fbT=null;
+function showFB(msg){
+  const el=document.getElementById('fb');
+  el.textContent=msg; el.classList.add('show');
+  clearTimeout(fbT); fbT=setTimeout(()=>el.classList.remove('show'),2400);
+}
+</script>
+</body>
+</html>
