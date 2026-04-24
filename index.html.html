@@ -1,0 +1,271 @@
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+#wrap{font-family:var(--font-sans);padding:1rem 0;user-select:none;}
+canvas{display:block;border-radius:var(--border-radius-lg);border:0.5px solid var(--color-border-tertiary);}
+.hud{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;}
+.pill{background:var(--color-background-secondary);border:0.5px solid var(--color-border-tertiary);border-radius:20px;padding:5px 14px;font-size:13px;color:var(--color-text-secondary);}
+.pill b{color:var(--color-text-primary);}
+.qbox{background:var(--color-background-primary);border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-md);padding:10px 16px;margin-bottom:10px;text-align:center;}
+.qbox span{font-size:11px;color:var(--color-text-tertiary);display:block;margin-bottom:3px;}
+.qbox b{font-size:16px;color:var(--color-text-primary);}
+.result{text-align:center;padding:2.5rem 0;}
+.rnum{font-size:48px;font-weight:500;margin-bottom:6px;}
+.rmsg{font-size:14px;color:var(--color-text-secondary);margin-bottom:1.5rem;}
+.btn{padding:10px 28px;border-radius:var(--border-radius-md);border:none;background:var(--color-text-primary);color:var(--color-background-primary);font-size:14px;font-weight:500;cursor:pointer;}
+</style>
+
+<div id="wrap">
+<h2 class="sr-only">9품사 낚시 게임 — 올바른 품사 물고기를 낚으세요</h2>
+<div class="hud">
+  <div class="pill">점수 <b id="sc">0</b> / <b id="tot">10</b></div>
+  <div class="pill">라운드 <b id="rnd">1</b> / 10</div>
+</div>
+<div class="qbox"><span>이 품사의 물고기를 낚으세요</span><b id="qtxt">—</b></div>
+<canvas id="c" width="660" height="340"></canvas>
+</div>
+
+<div id="result" style="display:none" class="result">
+  <div class="rnum" id="rnum"></div>
+  <div class="rmsg" id="rmsg"></div>
+  <button class="btn" onclick="init()">다시 도전하기</button>
+</div>
+
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),W=660,H=340;
+
+const FISH_DATA=[
+  {word:'칠판',part:'명사'},{word:'우정',part:'명사'},{word:'사랑',part:'명사'},
+  {word:'나',part:'대명사'},{word:'거기',part:'대명사'},{word:'무엇',part:'대명사'},
+  {word:'하나',part:'수사'},{word:'첫째',part:'수사'},{word:'둘',part:'수사'},
+  {word:'달리다',part:'동사'},{word:'잡다',part:'동사'},{word:'노래하다',part:'동사'},
+  {word:'따뜻하다',part:'형용사'},{word:'둥글다',part:'형용사'},{word:'깨끗하다',part:'형용사'},
+  {word:'새',part:'관형사'},{word:'모든',part:'관형사'},{word:'어떤',part:'관형사'},
+  {word:'매우',part:'부사'},{word:'가장',part:'부사'},{word:'과연',part:'부사'},
+  {word:'이/가',part:'조사'},{word:'을/를',part:'조사'},{word:'에서',part:'조사'},
+  {word:'와',part:'감탄사'},{word:'어머나',part:'감탄사'},{word:'야',part:'감탄사'},
+];
+
+const PC={
+  '명사':  {body:'#B5D4F4',fin:'#85B7EB',tx:'#0C447C'},
+  '대명사':{body:'#CED4F6',fin:'#AFA9EC',tx:'#3C3489'},
+  '수사':  {body:'#FAC775',fin:'#EF9F27',tx:'#633806'},
+  '동사':  {body:'#9FE1CB',fin:'#5DCAA5',tx:'#085041'},
+  '형용사':{body:'#F4C0D1',fin:'#ED93B1',tx:'#72243E'},
+  '관형사':{body:'#F5C4B3',fin:'#F0997B',tx:'#712B13'},
+  '부사':  {body:'#C0DD97',fin:'#97C459',tx:'#27500A'},
+  '조사':  {body:'#B4B2A9',fin:'#888780',tx:'#444441'},
+  '감탄사':{body:'#F7C1C1',fin:'#F09595',tx:'#791F1F'},
+};
+
+function shuf(a){return[...a].sort(()=>Math.random()-0.5);}
+
+let fishes=[],hookX=W/2,hookY=84,hookTX=W/2,hookVY=0,casting=false;
+let catching=false,caughtFish=null,answered=false;
+let questions=[],qi=0,score=0,animId=null,bobT=0;
+let popup=null;
+
+function spawnFishes(tp){
+  fishes=[];
+  const pool=shuf(FISH_DATA);
+  const used=new Set(),placed=[];
+  let tc=0,dc=0;
+  for(const f of pool){
+    if(used.has(f.word))continue;
+    if(f.part===tp&&tc<2){used.add(f.word);placed.push(f);tc++;}
+    else if(f.part!==tp&&dc<4){used.add(f.word);placed.push(f);dc++;}
+    if(tc>=2&&dc>=4)break;
+  }
+  shuf(placed).forEach((p,i)=>{
+    const dir=i%2===0?1:-1;
+    const speed=0.5+Math.random()*0.75;
+    const startX=dir===1?-120:W+120;
+    const ys=[128,170,212,256,200,155];
+    const y=ys[i]||150+i*30;
+    const fw=Math.max(82,p.word.length*13+44);
+    fishes.push({...p,x:startX,y,dir,speed,w:fw,h:32,alive:true,caught:false,ca:0,wt:Math.random()*6});
+  });
+}
+
+function drawFish(f){
+  if(!f.alive)return;
+  const c=PC[f.part]||{body:'#ccc',fin:'#aaa',tx:'#444'};
+  ctx.save();
+  if(f.caught) ctx.translate(f.x, f.y-f.ca*72);
+  else ctx.translate(f.x, f.y+Math.sin(f.wt)*3);
+  if(f.dir===-1) ctx.scale(-1,1);
+
+  ctx.beginPath();
+  ctx.ellipse(0,0,f.w/2,f.h/2,0,0,Math.PI*2);
+  ctx.fillStyle=c.body; ctx.fill();
+  ctx.strokeStyle=c.fin; ctx.lineWidth=1; ctx.stroke();
+
+  const tx=f.w/2,fh=f.h;
+  ctx.beginPath();
+  ctx.moveTo(tx,0);ctx.lineTo(tx+fh*.9,-fh*.55);ctx.lineTo(tx+fh*.9,fh*.55);
+  ctx.closePath();ctx.fillStyle=c.fin;ctx.fill();
+
+  ctx.beginPath();ctx.ellipse(fh*.15,-fh*.08,fh*.1,fh*.08,0,0,Math.PI*2);
+  ctx.fillStyle=c.fin;ctx.fill();
+  ctx.beginPath();ctx.arc(fh*.15,-fh*.08,2.5,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();
+  ctx.beginPath();ctx.arc(fh*.15+1,-fh*.08+1,1.2,0,Math.PI*2);ctx.fillStyle='#222';ctx.fill();
+
+  ctx.fillStyle=c.tx;
+  ctx.font='500 12px var(--font-sans,sans-serif)';
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  if(f.dir===-1){ctx.save();ctx.scale(-1,1);}
+  ctx.fillText(f.word,0,0);
+  if(f.dir===-1) ctx.restore();
+  ctx.restore();
+}
+
+function drawPopup(){
+  if(!popup)return;
+  const alpha=Math.min(1,popup.life/12);
+  const isOk=popup.ok;
+  const pw=340,ph=60,px=(W-pw)/2,py=8;
+  ctx.save();
+  ctx.globalAlpha=alpha;
+  ctx.fillStyle=isOk?'#EAF3DE':'#FCEBEB';
+  ctx.beginPath();
+  ctx.roundRect(px,py,pw,ph,10);
+  ctx.fill();
+  ctx.strokeStyle=isOk?'#639922':'#E24B4A';
+  ctx.lineWidth=2;
+  ctx.stroke();
+
+  ctx.fillStyle=isOk?'#27500A':'#791F1F';
+  ctx.font='500 22px var(--font-sans,sans-serif)';
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText(isOk?'O':'X', px+32, py+ph/2);
+
+  ctx.fillStyle=isOk?'#3B6D11':'#A32D2D';
+  ctx.font='500 13px var(--font-sans,sans-serif)';
+  ctx.fillText(popup.msg, px+pw/2+10, py+ph/2);
+  ctx.restore();
+}
+
+function drawScene(){
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle='#EAF3DE';ctx.fillRect(0,0,W,96);
+  ctx.fillStyle='#C0DD97';ctx.fillRect(0,90,W,10);
+  ctx.fillStyle='#E6F1FB';ctx.fillRect(0,96,W,H-96);
+  ctx.fillStyle='#B5D4F4';ctx.fillRect(0,96,W,7);
+  ctx.fillStyle='#85B7EB';
+  for(let i=0;i<8;i++){ctx.fillRect(i*90,102,50,2.5);ctx.fillRect(i*90+25,107,45,2);}
+
+  ctx.strokeStyle='#5F5E5A';ctx.lineWidth=2.5;
+  ctx.beginPath();ctx.moveTo(50,28);ctx.quadraticCurveTo(90,18,130,33);ctx.stroke();
+  ctx.strokeStyle='#888780';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(128,33);ctx.lineTo(hookX,hookY);ctx.stroke();
+
+  ctx.strokeStyle='#5F5E5A';ctx.lineWidth=2;
+  ctx.beginPath();ctx.arc(hookX,hookY,4,0,Math.PI*2);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(hookX,hookY+4);ctx.quadraticCurveTo(hookX+8,hookY+14,hookX+4,hookY+20);ctx.stroke();
+
+  fishes.forEach(drawFish);
+  drawPopup();
+}
+
+function update(){
+  bobT+=0.04;
+  if(!catching){
+    hookX+=(hookTX-hookX)*0.09;
+    if(casting){
+      hookY+=hookVY; hookVY+=0.18;
+      if(hookY>=H-28){hookY=H-28;hookVY=0;casting=false;}
+    } else {
+      hookY=92+Math.sin(bobT)*5;
+    }
+  }
+
+  if(popup){popup.life--;if(popup.life<=0)popup=null;}
+
+  fishes.forEach(f=>{
+    if(!f.alive)return;
+    if(f.caught){
+      f.ca=Math.min(1,f.ca+0.045);
+      if(f.ca>=1){f.alive=false;resolveRound(f);}
+      return;
+    }
+    f.x+=f.dir*f.speed;
+    f.wt+=0.07;
+    if(f.x>W+160)f.x=-160;
+    if(f.x<-160)f.x=W+160;
+
+    if(!answered&&Math.abs(f.x-hookX)<f.w/2+5&&Math.abs(f.y-hookY)<f.h/2+6){
+      f.caught=true;catching=true;caughtFish=f;
+      const target=questions[qi];
+      const ok=f.part===target;
+      popup={
+        ok,
+        life:100,
+        msg: ok
+          ? `"${f.word}" — ${f.part} 정답!`
+          : `"${f.word}" — ${f.part} 오답! 정답: ${target}`,
+      };
+    }
+  });
+}
+
+function resolveRound(f){
+  catching=false;hookY=92;answered=true;
+  if(f.part===questions[qi]){score++;document.getElementById('sc').textContent=score;}
+  setTimeout(()=>{qi++;if(qi>=10)showResult();else nextRound();},1500);
+}
+
+function nextRound(){
+  answered=false;catching=false;caughtFish=null;popup=null;casting=false;
+  hookY=92;hookX=W/2;hookTX=W/2;
+  document.getElementById('rnd').textContent=qi+1;
+  document.getElementById('qtxt').textContent=questions[qi];
+  spawnFishes(questions[qi]);
+}
+
+function showResult(){
+  cancelAnimationFrame(animId);
+  document.getElementById('wrap').style.display='none';
+  document.getElementById('result').style.display='block';
+  document.getElementById('rnum').textContent=score+' / 10';
+  const p=score/10;
+  document.getElementById('rmsg').textContent=
+    p>=0.9?'완벽해요! 품사 낚시 마스터!':
+    p>=0.7?'잘 낚았어요! 조금만 더 연습해봐요.':
+    p>=0.5?'절반 맞혔어요! 다시 도전해봐요.':'다시 한 번 해봐요!';
+}
+
+cv.addEventListener('mousemove',e=>{
+  if(answered||catching)return;
+  const r=cv.getBoundingClientRect();
+  hookTX=Math.max(60,Math.min(W-40,(e.clientX-r.left)*(W/r.width)));
+});
+cv.addEventListener('click',e=>{
+  if(answered||catching)return;
+  if(!casting&&hookY<=100){casting=true;hookVY=3;}
+});
+cv.addEventListener('touchmove',e=>{
+  e.preventDefault();if(answered||catching)return;
+  const r=cv.getBoundingClientRect();
+  hookTX=Math.max(60,Math.min(W-40,(e.touches[0].clientX-r.left)*(W/r.width)));
+},{passive:false});
+cv.addEventListener('touchend',e=>{
+  if(answered||catching)return;
+  if(!casting&&hookY<=100){casting=true;hookVY=3;}
+});
+
+function loop(){update();drawScene();animId=requestAnimationFrame(loop);}
+
+function init(){
+  document.getElementById('wrap').style.display='block';
+  document.getElementById('result').style.display='none';
+  const parts=Object.keys(PC);
+  questions=shuf([...parts,...parts,...parts]).slice(0,10);
+  qi=0;score=0;answered=false;catching=false;popup=null;casting=false;bobT=0;
+  hookY=92;hookX=W/2;hookTX=W/2;
+  document.getElementById('sc').textContent=0;
+  if(animId)cancelAnimationFrame(animId);
+  nextRound();loop();
+}
+
+init();
+</script>
